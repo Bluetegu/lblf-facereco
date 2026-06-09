@@ -1,0 +1,17 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.DS_Store
+.env
+*.egg-info/
+dist/
+build/
+data/annotations.json
+photos/*
+!photos/.gitkeep
+!photos/output/
+photos/output/*
+!photos/output/.gitkeep
+tmp/

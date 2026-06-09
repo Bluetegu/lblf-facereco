@@ -1,0 +1,9 @@
+{
+    "confidence_threshold": 0.40,
+    "insightface_model": "buffalo_l",
+    "unknown_label": "Unknown",
+    "annotate_role": false,
+    "annotate_language": "he",
+    "annotate_colour": "#00C850",
+    "caption_include_role": false
+}
