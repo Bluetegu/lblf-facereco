@@ -63,7 +63,7 @@ highlighted on the photo and a name field with autocomplete (from the enrolled l
 If you select an enrolled name, the confidence is recalculated automatically.
 If you type a new name not in the enrolled list, confidence shows as `N/A`.
 Click **Save Annotated Photo** to write the result to `photos/output/` (e.g., `photo-ann-01.jpg`).
-A plain-text blog caption is generated and can be copied from the caption box.
+A plain-text blog caption is generated in both English and Hebrew. Use the language switcher above the caption box to view and copy either version.
 
 ### 4. Regenerate after updating translations
 

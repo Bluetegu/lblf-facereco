@@ -43,7 +43,7 @@ class TranslationsView(QWidget):
         header = QLabel(
             "Add or correct the English translation for each enrolled person.\n"
             "These names are used on saved annotated images (when language is set to 'en')\n"
-            "and always in the blog caption."
+            "and in the English blog caption."
         )
         header.setWordWrap(True)
         root.addWidget(header)

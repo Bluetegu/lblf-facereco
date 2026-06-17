@@ -9,6 +9,7 @@ import cv2
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -34,6 +35,7 @@ class RecognitionView(QWidget):
         super().__init__(parent)
         self._current_photo: str | None = None
         self._results: list[dict] = []
+        self._captions: dict[str, str] = {"en": "", "he": ""}
         self._worker: Worker | None = None
         self._setup_ui()
 
@@ -78,10 +80,54 @@ class RecognitionView(QWidget):
         right.addWidget(self._results_list, stretch=1)
 
         right.addWidget(QLabel("Blog Caption"))
+
+        caption_toggle_row = QHBoxLayout()
+        caption_toggle_row.setSpacing(8)
+        self._caption_lang_group = QButtonGroup(self)
+        self._caption_lang_group.setExclusive(True)
+
+        self._caption_lang_en_btn = QPushButton("English")
+        self._caption_lang_en_btn.setCheckable(True)
+        self._caption_lang_en_btn.setChecked(True)
+        self._caption_lang_he_btn = QPushButton("Hebrew")
+        self._caption_lang_he_btn.setCheckable(True)
+
+        lang_toggle_style = (
+            "QPushButton {"
+            " padding: 6px 12px;"
+            " border: 1px solid #8FA1B3;"
+            " border-radius: 6px;"
+            " background: #F2F5F8;"
+            " color: #22313F;"
+            " font-weight: 600;"
+            " min-height: 26px;"
+            "}"
+            "QPushButton:checked {"
+            " background: #0A7A4A;"
+            " color: white;"
+            " border-color: #08633C;"
+            "}"
+            "QPushButton:hover:!checked {"
+            " background: #E4EBF2;"
+            "}"
+        )
+        self._caption_lang_en_btn.setStyleSheet(lang_toggle_style)
+        self._caption_lang_he_btn.setStyleSheet(lang_toggle_style)
+
+        self._caption_lang_group.addButton(self._caption_lang_en_btn)
+        self._caption_lang_group.addButton(self._caption_lang_he_btn)
+        self._caption_lang_group.buttonClicked.connect(self._on_caption_language_changed)
+
+        caption_toggle_row.addWidget(self._caption_lang_en_btn)
+        caption_toggle_row.addWidget(self._caption_lang_he_btn)
+        caption_toggle_row.addStretch(1)
+        right.addLayout(caption_toggle_row)
+
         self._description = QTextEdit()
         self._description.setPlaceholderText(
             "Run recognition to generate a blog-post caption…"
         )
+        self._description.setReadOnly(True)
         right.addWidget(self._description, stretch=1)
 
         self._save_btn = QPushButton("Save Annotated Photo")
@@ -111,6 +157,7 @@ class RecognitionView(QWidget):
             return
         self._current_photo = path
         self._results = []
+        self._captions = {"en": "", "he": ""}
         self.canvas.load_image(path)
         self.canvas.clear_annotations()
         self._results_list.clear()
@@ -200,10 +247,14 @@ class RecognitionView(QWidget):
         img = cv2.imread(self._current_photo, cv2.IMREAD_COLOR)
         img_width = img.shape[1] if img is not None else 1000
 
-        from app.core.description_gen import generate_description
-        caption = generate_description(self._results, img_width=img_width)
-        self._description.setPlainText(caption)
+        from app.core.description_gen import generate_descriptions
+        self._captions = generate_descriptions(self._results, img_width=img_width)
+        self._on_caption_language_changed()
         self._save_btn.setEnabled(True)
+
+    def _on_caption_language_changed(self, _button=None) -> None:
+        lang = "he" if self._caption_lang_he_btn.isChecked() else "en"
+        self._description.setPlainText(self._captions.get(lang, ""))
 
     # ------------------------------------------------------------------
     # Load previous results (for regenerating with updated translations)

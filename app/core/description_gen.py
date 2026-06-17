@@ -21,6 +21,16 @@ def _oxford_join(items: List[str]) -> str:
     return ", ".join(items[:-1]) + f", and {items[-1]}"
 
 
+def _hebrew_join(items: List[str]) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} ו{items[1]}"
+    return ", ".join(items[:-1]) + f", ו{items[-1]}"
+
+
 # ---------------------------------------------------------------------------
 # 1-D k-means helpers (no external dependencies)
 # ---------------------------------------------------------------------------
@@ -293,22 +303,23 @@ def _row_label(row_index: int, total_rows: int) -> str:
     return f"Row {row_index + 1}"
 
 
-def generate_description(
+def _row_label_he(row_index: int, total_rows: int) -> str:
+    """Return a Hebrew row label based on position and total count."""
+    if total_rows == 1:
+        return ""
+    if total_rows == 2:
+        return "שורה אחורית" if row_index == 0 else "שורה קדמית"
+    if total_rows == 3:
+        return ["שורה אחורית", "שורה אמצעית", "שורה קדמית"][row_index]
+    return f"שורה {row_index + 1}"
+
+
+def _generate_description_en(
     recognized_faces: List[dict],
-    img_width: int = 1000,
-    year_hint: str = "circa 1956",
+    year_hint: str,
+    unknown_label: str,
+    include_role: bool,
 ) -> str:
-    """
-    Build a natural-language blog caption from recognition results.
-
-    recognized_faces items: {"bbox": (x1,y1,x2,y2), "name": str, "name_en": str,
-                              "role": str, "confidence": float|str}
-    """
-    from app.data.settings import load_settings
-    settings = load_settings()
-    unknown_label = settings.get("unknown_label", "Unknown")
-    include_role = settings.get("caption_include_role", False)
-
     if not recognized_faces:
         prefix = f"A photograph taken {year_hint}." if year_hint else "A photograph."
         return prefix + " No people were identified in this image."
@@ -343,7 +354,6 @@ def generate_description(
             if label:
                 sentences.append(f"{label} (left to right): {joined}.")
             else:
-                # Single row
                 if len(name_parts) > 1:
                     sentences.append(f"From left to right: {joined}.")
                 else:
@@ -356,4 +366,110 @@ def generate_description(
         )
 
     return " ".join(sentences)
+
+
+def _generate_description_he(
+    recognized_faces: List[dict],
+    year_hint: str,
+    unknown_label: str,
+    include_role: bool,
+) -> str:
+    if not recognized_faces:
+        prefix = f"תצלום זה צולם בשנת {year_hint}." if year_hint else "תצלום."
+        return prefix + " לא זוהו אנשים בתמונה זו."
+
+    total = len(recognized_faces)
+    unknown_count = sum(1 for f in recognized_faces if f["name"] == unknown_label)
+    known_faces = [f for f in recognized_faces if f["name"] != unknown_label]
+
+    sentences = []
+
+    intro_count = "אדם אחד" if total == 1 else f"{total} אנשים"
+    if year_hint:
+        sentences.append(f"בתצלום זה, שצולם בשנת {year_hint}, מופיעים {intro_count}.")
+    else:
+        sentences.append(f"בתצלום זה מופיעים {intro_count}.")
+
+    if known_faces:
+        rows = _cluster_into_rows(known_faces)
+        total_rows = len(rows)
+
+        for i, row in enumerate(rows):
+            label = _row_label_he(i, total_rows)
+            name_parts = []
+            for face in row:
+                entry = face["name"]
+                if include_role and face.get("role"):
+                    entry += f" ({face['role']})"
+                name_parts.append(entry)
+
+            joined = _hebrew_join(name_parts)
+            if label:
+                sentences.append(f"{label} (משמאל לימין): {joined}.")
+            else:
+                if len(name_parts) > 1:
+                    sentences.append(f"משמאל לימין: {joined}.")
+                else:
+                    sentences.append(f"בתמונה: {joined}.")
+
+    if unknown_count > 0:
+        sentences.append(f"{unknown_count} אנשים נוספים בתצלום לא זוהו.")
+
+    return " ".join(sentences)
+
+
+def generate_description(
+    recognized_faces: List[dict],
+    img_width: int = 1000,
+    year_hint: str = "",
+    language: str = "en",
+) -> str:
+    """
+    Build a natural-language blog caption from recognition results.
+
+    recognized_faces items: {"bbox": (x1,y1,x2,y2), "name": str, "name_en": str,
+                              "role": str, "confidence": float|str}
+    """
+    from app.data.settings import load_settings
+    settings = load_settings()
+    unknown_label = settings.get("unknown_label", "Unknown")
+    include_role = settings.get("caption_include_role", False)
+
+    lang = (language or "en").strip().lower()
+    if lang == "he":
+        return _generate_description_he(
+            recognized_faces,
+            year_hint=year_hint,
+            unknown_label=unknown_label,
+            include_role=include_role,
+        )
+
+    return _generate_description_en(
+        recognized_faces,
+        year_hint=year_hint,
+        unknown_label=unknown_label,
+        include_role=include_role,
+    )
+
+
+def generate_descriptions(
+    recognized_faces: List[dict],
+    img_width: int = 1000,
+    year_hint: str = "",
+) -> dict[str, str]:
+    """Generate both English and Hebrew captions in one pass."""
+    return {
+        "en": generate_description(
+            recognized_faces,
+            img_width=img_width,
+            year_hint=year_hint,
+            language="en",
+        ),
+        "he": generate_description(
+            recognized_faces,
+            img_width=img_width,
+            year_hint=year_hint,
+            language="he",
+        ),
+    }
 
