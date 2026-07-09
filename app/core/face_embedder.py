@@ -17,8 +17,14 @@ import cv2
 import numpy as np
 from typing import Optional, List
 
+from app.core.image_loader import load_bgr_image
 
-def get_embedding_from_crop(image_path: str, bbox: tuple) -> Optional[List[float]]:
+
+def get_embedding_from_crop(
+    image_path: str,
+    bbox: tuple,
+    quarter_turns: int = 0,
+) -> Optional[List[float]]:
     """
     Extract a normalised 512-d embedding for the face inside bbox.
 
@@ -27,7 +33,7 @@ def get_embedding_from_crop(image_path: str, bbox: tuple) -> Optional[List[float
     """
     from app.core.face_detector import _get_analyzer
 
-    img = cv2.imread(image_path, cv2.IMREAD_COLOR)
+    img = load_bgr_image(image_path, quarter_turns=quarter_turns)
     if img is None:
         return None
 

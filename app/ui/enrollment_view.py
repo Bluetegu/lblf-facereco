@@ -33,6 +33,7 @@ class EnrollmentView(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._current_photo: str | None = None
+        self._rotation_qturns: int = 0
         self._worker: Worker | None = None
         self._setup_ui()
         self._load_existing()
@@ -54,10 +55,14 @@ class EnrollmentView(QWidget):
         btn_row = QHBoxLayout()
         self._load_btn = QPushButton("Load Master Photo…")
         self._load_btn.clicked.connect(self._load_photo)
+        self._rotate_btn = QPushButton("Rotate 90°")
+        self._rotate_btn.clicked.connect(self._rotate_photo)
+        self._rotate_btn.setEnabled(False)
         self._auto_btn = QPushButton("Auto-detect Faces")
         self._auto_btn.clicked.connect(self._autodetect)
         self._auto_btn.setEnabled(False)
         btn_row.addWidget(self._load_btn)
+        btn_row.addWidget(self._rotate_btn)
         btn_row.addWidget(self._auto_btn)
         left.addLayout(btn_row)
 
@@ -98,9 +103,12 @@ class EnrollmentView(QWidget):
             return
         data = load_annotations()
         data["master_photo"] = path
+        data["master_photo_rotation"] = 0
         save_annotations(data)
         self._current_photo = path
-        self.canvas.load_image(path)
+        self._rotation_qturns = 0
+        self.canvas.load_image(path, quarter_turns=self._rotation_qturns)
+        self._rotate_btn.setEnabled(True)
         self._auto_btn.setEnabled(True)
         self._refresh()
 
@@ -109,8 +117,21 @@ class EnrollmentView(QWidget):
         master = data.get("master_photo")
         if master and os.path.exists(master):
             self._current_photo = master
-            self.canvas.load_image(master)
+            self._rotation_qturns = int(data.get("master_photo_rotation", 0)) % 4
+            self.canvas.load_image(master, quarter_turns=self._rotation_qturns)
+            self._rotate_btn.setEnabled(True)
             self._auto_btn.setEnabled(True)
+        self._refresh()
+
+    def _rotate_photo(self) -> None:
+        if not self._current_photo:
+            return
+        self._rotation_qturns = (self._rotation_qturns + 1) % 4
+        self.canvas.load_image(self._current_photo, quarter_turns=self._rotation_qturns)
+
+        data = load_annotations()
+        data["master_photo_rotation"] = self._rotation_qturns
+        save_annotations(data)
         self._refresh()
 
     # ------------------------------------------------------------------
@@ -165,7 +186,12 @@ class EnrollmentView(QWidget):
         # Extract embedding in a worker thread
         self._set_controls_enabled(False)
         from app.core.face_embedder import get_embedding_from_crop
-        self._worker = Worker(get_embedding_from_crop, self._current_photo, bbox)
+        self._worker = Worker(
+            get_embedding_from_crop,
+            self._current_photo,
+            bbox,
+            self._rotation_qturns,
+        )
         self._worker.finished.connect(
             lambda emb: self._save_person(bbox, form.name, form.role, emb, existing_id)
         )
@@ -217,7 +243,7 @@ class EnrollmentView(QWidget):
             return
         self._set_controls_enabled(False)
         from app.core.face_detector import detect_faces
-        self._worker = Worker(detect_faces, self._current_photo)
+        self._worker = Worker(detect_faces, self._current_photo, self._rotation_qturns)
         self._worker.finished.connect(self._on_autodetect_done)
         self._worker.error.connect(
             lambda msg: (self._set_controls_enabled(True), QMessageBox.critical(self, "Error", msg))
@@ -240,7 +266,11 @@ class EnrollmentView(QWidget):
                 continue
 
             from app.core.face_embedder import get_embedding_from_crop
-            embedding = get_embedding_from_crop(self._current_photo, bbox)
+            embedding = get_embedding_from_crop(
+                self._current_photo,
+                bbox,
+                self._rotation_qturns,
+            )
             if embedding is None:
                 QMessageBox.warning(
                     self, "Embedding Warning",
@@ -309,4 +339,5 @@ class EnrollmentView(QWidget):
 
     def _set_controls_enabled(self, enabled: bool) -> None:
         self._load_btn.setEnabled(enabled)
-        self._auto_btn.setEnabled(enabled)
+        self._rotate_btn.setEnabled(enabled and self._current_photo is not None)
+        self._auto_btn.setEnabled(enabled and self._current_photo is not None)

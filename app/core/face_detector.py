@@ -4,9 +4,10 @@ All detected faces include a 512-d normalised embedding ready for cosine matchin
 """
 from __future__ import annotations
 
-import cv2
 import numpy as np
 from typing import List, Tuple
+
+from app.core.image_loader import load_bgr_image
 
 _analyzer = None
 
@@ -30,17 +31,17 @@ def _get_analyzer():
     return _analyzer
 
 
-def _load_bgr(path: str) -> np.ndarray:
-    img = cv2.imread(path, cv2.IMREAD_COLOR)
+def _load_bgr(path: str, quarter_turns: int = 0) -> np.ndarray:
+    img = load_bgr_image(path, quarter_turns=quarter_turns)
     if img is None:
         raise FileNotFoundError(f"Cannot load image: {path}")
     return img
 
 
-def detect_faces(image_path: str) -> List[Tuple[int, int, int, int]]:
+def detect_faces(image_path: str, quarter_turns: int = 0) -> List[Tuple[int, int, int, int]]:
     """Return list of (x1, y1, x2, y2) bounding boxes for all detected faces."""
     analyzer = _get_analyzer()
-    img = _load_bgr(image_path)
+    img = _load_bgr(image_path, quarter_turns=quarter_turns)
     h, w = img.shape[:2]
     faces = analyzer.get(img)
     return [
@@ -52,7 +53,7 @@ def detect_faces(image_path: str) -> List[Tuple[int, int, int, int]]:
     ]
 
 
-def detect_faces_with_embeddings(image_path: str) -> List[dict]:
+def detect_faces_with_embeddings(image_path: str, quarter_turns: int = 0) -> List[dict]:
     """
     Detect all faces and return their bboxes and normalised 512-d embeddings.
 
@@ -60,7 +61,7 @@ def detect_faces_with_embeddings(image_path: str) -> List[dict]:
         {"bbox": (x1, y1, x2, y2), "embedding": list[float] | None, "det_score": float}
     """
     analyzer = _get_analyzer()
-    img = _load_bgr(image_path)
+    img = _load_bgr(image_path, quarter_turns=quarter_turns)
     h, w = img.shape[:2]
     faces = analyzer.get(img)
     results = []

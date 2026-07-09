@@ -16,8 +16,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+from app.core.image_loader import load_qpixmap
 
-def annotate_and_save(input_path: str, results: List[dict], output_path: str) -> None:
+
+def annotate_and_save(
+    input_path: str,
+    results: List[dict],
+    output_path: str,
+    rotation_quarter_turns: int = 0,
+) -> None:
     """
     Draw bounding boxes and name labels on the photo and save to output_path.
 
@@ -25,7 +32,7 @@ def annotate_and_save(input_path: str, results: List[dict], output_path: str) ->
                     "role": str, "confidence": float|str}
     """
     from PyQt6.QtCore import Qt, QRectF
-    from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+    from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 
     from app.data.settings import load_settings
     settings = load_settings()
@@ -34,7 +41,7 @@ def annotate_and_save(input_path: str, results: List[dict], output_path: str) ->
     language = settings.get("annotate_language", "he")
     box_colour = QColor(settings.get("annotate_colour", "#00C850"))
 
-    pixmap = QPixmap(input_path)
+    pixmap = load_qpixmap(input_path, quarter_turns=rotation_quarter_turns)
     if pixmap.isNull():
         raise FileNotFoundError(f"Cannot load image: {input_path}")
 

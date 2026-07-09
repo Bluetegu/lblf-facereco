@@ -4,13 +4,12 @@ generate a blog caption, and save the annotated output.
 """
 from __future__ import annotations
 
-import cv2
-
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -23,7 +22,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from app.data.annotation_store import get_output_path, load_annotations, save_recognition_results, load_recognition_results
+from app.core.image_loader import get_image_size
+from app.data.annotation_store import (
+    get_output_path,
+    load_annotations,
+    load_recognition_payload,
+    load_recognition_results,
+    save_recognition_results,
+)
 from app.data.settings import load_settings
 from app.ui.widgets.assign_name_dialog import AssignNameDialog
 from app.ui.widgets.photo_canvas import PhotoCanvas
@@ -34,6 +40,8 @@ class RecognitionView(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._current_photo: str | None = None
+        self._rotation_qturns: int = 0
+        self._threshold: float = float(load_settings().get("confidence_threshold", 0.45))
         self._results: list[dict] = []
         self._captions: dict[str, str] = {"en": "", "he": ""}
         self._worker: Worker | None = None
@@ -59,6 +67,9 @@ class RecognitionView(QWidget):
         btn_row = QHBoxLayout()
         self._load_btn = QPushButton("Load Photo…")
         self._load_btn.clicked.connect(self._load_photo)
+        self._rotate_btn = QPushButton("Rotate 90°")
+        self._rotate_btn.clicked.connect(self._rotate_photo)
+        self._rotate_btn.setEnabled(False)
         self._detect_btn = QPushButton("Detect & Recognise")
         self._detect_btn.clicked.connect(self._detect_and_recognise)
         self._detect_btn.setEnabled(False)
@@ -67,6 +78,7 @@ class RecognitionView(QWidget):
         self._reload_btn.setEnabled(False)
         self._reload_btn.setToolTip("Reload saved results with current translations and regenerate caption")
         btn_row.addWidget(self._load_btn)
+        btn_row.addWidget(self._rotate_btn)
         btn_row.addWidget(self._detect_btn)
         btn_row.addWidget(self._reload_btn)
         left.addLayout(btn_row)
@@ -75,6 +87,26 @@ class RecognitionView(QWidget):
         right = QVBoxLayout()
 
         right.addWidget(QLabel("Recognised People"))
+
+        threshold_row = QHBoxLayout()
+        threshold_row.addWidget(QLabel("Threshold"))
+        self._threshold_spin = QDoubleSpinBox()
+        self._threshold_spin.setDecimals(2)
+        self._threshold_spin.setRange(0.00, 1.00)
+        self._threshold_spin.setSingleStep(0.01)
+        self._threshold_spin.setValue(self._threshold)
+        self._threshold_spin.setToolTip(
+            "Lower threshold to reveal weaker candidate matches; raise it to be stricter."
+        )
+        self._threshold_spin.valueChanged.connect(self._on_threshold_changed)
+        threshold_row.addWidget(self._threshold_spin)
+
+        self._threshold_reset_btn = QPushButton("Reset")
+        self._threshold_reset_btn.setToolTip("Reset threshold to the default value from settings")
+        self._threshold_reset_btn.clicked.connect(self._reset_threshold)
+        threshold_row.addWidget(self._threshold_reset_btn)
+        right.addLayout(threshold_row)
+
         self._results_list = QListWidget()
         self._results_list.itemDoubleClicked.connect(self._override_result)
         right.addWidget(self._results_list, stretch=1)
@@ -155,18 +187,48 @@ class RecognitionView(QWidget):
         )
         if not path:
             return
+        settings = load_settings()
         self._current_photo = path
+        self._rotation_qturns = 0
+        self._threshold = float(settings.get("confidence_threshold", 0.45))
+        self._threshold_spin.blockSignals(True)
+        self._threshold_spin.setValue(self._threshold)
+        self._threshold_spin.blockSignals(False)
         self._results = []
         self._captions = {"en": "", "he": ""}
-        self.canvas.load_image(path)
+        payload = load_recognition_payload(path)
+        if payload is not None:
+            self._rotation_qturns = payload.get("rotation_quarter_turns", 0)
+        self.canvas.load_image(path, quarter_turns=self._rotation_qturns)
         self.canvas.clear_annotations()
         self._results_list.clear()
         self._description.clear()
+        self._rotate_btn.setEnabled(True)
         self._detect_btn.setEnabled(True)
         self._save_btn.setEnabled(False)
         self._filename_label.setText(Path(path).name)
-        saved = load_recognition_results(path)
-        self._reload_btn.setEnabled(saved is not None)
+        self._reload_btn.setEnabled(payload is not None)
+
+    def _rotate_photo(self) -> None:
+        if not self._current_photo:
+            return
+        if self._results:
+            reply = QMessageBox.question(
+                self,
+                "Rotate Photo",
+                "Rotating clears current on-screen recognition results. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+        self._rotation_qturns = (self._rotation_qturns + 1) % 4
+        self.canvas.load_image(self._current_photo, quarter_turns=self._rotation_qturns)
+        self.canvas.clear_annotations()
+        self._results = []
+        self._results_list.clear()
+        self._description.clear()
+        self._save_btn.setEnabled(False)
 
     # ------------------------------------------------------------------
     # Detection + recognition
@@ -186,7 +248,11 @@ class RecognitionView(QWidget):
 
         self._set_controls_enabled(False)
         from app.core.face_detector import detect_faces_with_embeddings
-        self._worker = Worker(detect_faces_with_embeddings, self._current_photo)
+        self._worker = Worker(
+            detect_faces_with_embeddings,
+            self._current_photo,
+            self._rotation_qturns,
+        )
         self._worker.finished.connect(self._on_faces_detected)
         self._worker.error.connect(
             lambda msg: (self._set_controls_enabled(True), QMessageBox.critical(self, "Error", msg))
@@ -199,16 +265,65 @@ class RecognitionView(QWidget):
             QMessageBox.information(self, "No Faces", "No faces were detected in this photo.")
             return
 
-        settings = load_settings()
-        threshold = settings.get("confidence_threshold", 0.45)
+        threshold = float(self._threshold_spin.value())
 
         from app.core.face_matcher import match_all_faces
         self._results = match_all_faces(face_list, threshold=threshold)
         # Persist results so translations can be regenerated later
-        save_recognition_results(self._current_photo, self._results)
+        save_recognition_results(
+            self._current_photo,
+            self._results,
+            rotation_quarter_turns=self._rotation_qturns,
+        )
         self._reload_btn.setEnabled(True)
         self._set_controls_enabled(True)
         self._display_results()
+
+    def _on_threshold_changed(self, value: float) -> None:
+        self._threshold = float(value)
+        if not self._results:
+            return
+        self._rematch_results(self._threshold)
+        self._display_results()
+        if self._current_photo:
+            save_recognition_results(
+                self._current_photo,
+                self._results,
+                rotation_quarter_turns=self._rotation_qturns,
+            )
+
+    def _reset_threshold(self) -> None:
+        default_threshold = float(load_settings().get("confidence_threshold", 0.45))
+        self._threshold_spin.setValue(default_threshold)
+
+    def _rematch_results(self, threshold: float) -> None:
+        from app.core.face_matcher import match_all_faces
+
+        idx_map: list[int] = []
+        face_list: list[dict] = []
+        for idx, result in enumerate(self._results):
+            if result.get("_manual_override"):
+                continue
+            face_list.append({
+                "bbox": result.get("bbox"),
+                "embedding": result.get("_embedding"),
+                "det_score": 1.0,
+            })
+            idx_map.append(idx)
+
+        if not face_list:
+            return
+
+        rematched = match_all_faces(face_list, threshold=threshold)
+        for idx, fresh in zip(idx_map, rematched):
+            self._results[idx].update({
+                "bbox": fresh.get("bbox", self._results[idx].get("bbox")),
+                "name": fresh.get("name", self._results[idx].get("name", "")),
+                "name_en": fresh.get("name_en", self._results[idx].get("name_en", "")),
+                "role": fresh.get("role", self._results[idx].get("role", "")),
+                "confidence": fresh.get("confidence", self._results[idx].get("confidence")),
+                "_embedding": fresh.get("_embedding", self._results[idx].get("_embedding")),
+            })
 
     def _display_results(self) -> None:
         self.canvas.clear_annotations()
@@ -244,8 +359,13 @@ class RecognitionView(QWidget):
             self._results_list.addItem(item)
 
         # Generate caption
-        img = cv2.imread(self._current_photo, cv2.IMREAD_COLOR)
-        img_width = img.shape[1] if img is not None else 1000
+        try:
+            img_width, _ = get_image_size(
+                self._current_photo,
+                quarter_turns=self._rotation_qturns,
+            )
+        except Exception:
+            img_width = 1000
 
         from app.core.description_gen import generate_descriptions
         self._captions = generate_descriptions(self._results, img_width=img_width)
@@ -263,12 +383,14 @@ class RecognitionView(QWidget):
     def _load_previous_results(self) -> None:
         if not self._current_photo:
             return
-        results = load_recognition_results(self._current_photo)
-        if results is None:
+        payload = load_recognition_payload(self._current_photo)
+        if payload is None:
             QMessageBox.information(self, "No Saved Results",
                                     "No saved results found for this photo.")
             return
-        self._results = results
+        self._rotation_qturns = payload.get("rotation_quarter_turns", 0)
+        self.canvas.load_image(self._current_photo, quarter_turns=self._rotation_qturns)
+        self._results = payload.get("results", [])
         self._display_results()
 
     # ------------------------------------------------------------------
@@ -302,8 +424,13 @@ class RecognitionView(QWidget):
             result["role"] = ""
             result["name_en"] = ""
             result["confidence"] = "N/A"
+            result["_manual_override"] = True
             if self._current_photo:
-                save_recognition_results(self._current_photo, self._results)
+                save_recognition_results(
+                    self._current_photo,
+                    self._results,
+                    rotation_quarter_turns=self._rotation_qturns,
+                )
             self._display_results()
             return
 
@@ -314,6 +441,7 @@ class RecognitionView(QWidget):
         # Role always comes from the enrollment profile; new names get no role
         result["role"] = dlg.role
         result["name_en"] = dlg.name_en
+        result["_manual_override"] = True
 
         # Recalculate confidence against the newly assigned person's embedding
         if dlg.is_enrolled:
@@ -331,7 +459,11 @@ class RecognitionView(QWidget):
 
         # Persist the corrected state so Refresh Translations won't revert it
         if self._current_photo:
-            save_recognition_results(self._current_photo, self._results)
+            save_recognition_results(
+                self._current_photo,
+                self._results,
+                rotation_quarter_turns=self._rotation_qturns,
+            )
 
         self._display_results()
 
@@ -346,7 +478,12 @@ class RecognitionView(QWidget):
 
         from app.core.photo_annotator import annotate_and_save
         try:
-            annotate_and_save(self._current_photo, self._results, output_path)
+            annotate_and_save(
+                self._current_photo,
+                self._results,
+                output_path,
+                rotation_quarter_turns=self._rotation_qturns,
+            )
         except Exception as exc:
             QMessageBox.critical(self, "Save Error", str(exc))
             return
@@ -362,7 +499,10 @@ class RecognitionView(QWidget):
 
     def _set_controls_enabled(self, enabled: bool) -> None:
         self._load_btn.setEnabled(enabled)
+        self._rotate_btn.setEnabled(enabled and self._current_photo is not None)
         self._detect_btn.setEnabled(enabled)
+        self._threshold_spin.setEnabled(enabled and self._current_photo is not None)
+        self._threshold_reset_btn.setEnabled(enabled and self._current_photo is not None)
         self._reload_btn.setEnabled(enabled and self._current_photo is not None and
                                      load_recognition_results(self._current_photo) is not None
                                      if enabled else False)

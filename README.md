@@ -20,6 +20,9 @@ python run.py
 **First launch** — InsightFace automatically downloads ~300 MB of model weights to
 `~/.insightface/models/buffalo_l/`. This only happens once.
 
+Photos are auto-oriented using EXIF metadata when loaded. If any image still
+looks wrong, use the **Rotate 90°** button in the Enrol/Recognise tabs.
+
 ## Configuration
 
 Edit `settings.json` to adjust:
@@ -45,6 +48,7 @@ Annotated output images and sidecar result files are saved to `photos/output/` a
 
 Open the **Enrol Master Photo** tab, load the group photo, and draw rectangles around each face.
 Enter the **Name** (Hebrew is fine) and an optional **Role** for each person.
+If the photo orientation looks wrong, click **Rotate 90°** before drawing boxes.
 Click **Auto-detect Faces** to let the app suggest bounding boxes automatically.
 
 ### 2. Add English translations
@@ -57,6 +61,10 @@ You can return here at any time to correct a spelling — no need to re-draw bou
 ### 3. Recognise people in a photo
 
 Open the **Recognise in Photo** tab, load a photo, and click **Detect & Recognise**.
+If needed, click **Rotate 90°** before running detection.
+Use the **Threshold** control above the results list to tighten/loosen matching in real time.
+Lowering it can reveal likely names for faces currently shown as Unknown.
+Use **Reset** to return the threshold to the default configured in `settings.json`.
 The app identifies faces and shows each one in the sidebar with a confidence score.
 Unknown or wrong matches can be corrected by double-clicking the entry — the selected face is
 highlighted on the photo and a name field with autocomplete (from the enrolled list) opens.

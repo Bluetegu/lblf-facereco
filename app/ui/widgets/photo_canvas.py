@@ -14,8 +14,10 @@ bbox_drawn(tuple)  — emitted when a new rectangle is drawn; value is (x1,y1,x2
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QRectF, QSizeF, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPen, QPixmap
+from PyQt6.QtGui import QColor, QFont, QPen
 from PyQt6.QtWidgets import QGraphicsScene, QGraphicsView
+
+from app.core.image_loader import load_qpixmap
 
 
 class PhotoCanvas(QGraphicsView):
@@ -52,13 +54,13 @@ class PhotoCanvas(QGraphicsView):
     # Public API
     # ------------------------------------------------------------------
 
-    def load_image(self, path: str) -> None:
+    def load_image(self, path: str, quarter_turns: int = 0) -> None:
         self._scene.clear()
         self._annotation_items.clear()
         self._highlight_item = None
         self._temp_rect_item = None
 
-        pixmap = QPixmap(path)
+        pixmap = load_qpixmap(path, quarter_turns=quarter_turns)
         if pixmap.isNull():
             return
         self._pixmap_item = self._scene.addPixmap(pixmap)

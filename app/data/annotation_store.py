@@ -53,11 +53,49 @@ def _results_path(input_path: str) -> Path:
     return OUTPUT_DIR / f"{p.stem}-results.json"
 
 
-def save_recognition_results(input_path: str, results: list) -> None:
+def save_recognition_results(
+    input_path: str,
+    results: list,
+    rotation_quarter_turns: int = 0,
+) -> None:
     """Save detection/recognition results alongside the source photo."""
     path = _results_path(input_path)
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"source_photo": input_path, "results": results}, fh, indent=2, ensure_ascii=False)
+        json.dump(
+            {
+                "source_photo": input_path,
+                "rotation_quarter_turns": int(rotation_quarter_turns) % 4,
+                "results": results,
+            },
+            fh,
+            indent=2,
+            ensure_ascii=False,
+        )
+
+
+def load_recognition_payload(input_path: str) -> dict | None:
+    """Load saved recognition payload, including any persisted rotation."""
+    path = _results_path(input_path)
+    if not path.exists():
+        return None
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+
+    # Backward compatibility with older sidecars that only contained results.
+    if "results" not in data and isinstance(data, list):
+        data = {"results": data}
+    data["rotation_quarter_turns"] = int(data.get("rotation_quarter_turns", 0)) % 4
+    data["results"] = data.get("results", [])
+
+    # Re-apply current name_en values from annotations (translations may have changed)
+    ann_data = load_annotations()
+    name_to_en = {p["name"]: p.get("name_en", "") for p in ann_data.get("people", [])}
+    for r in data["results"]:
+        hebrew = r.get("name", "")
+        if hebrew in name_to_en:
+            r["name_en"] = name_to_en[hebrew]
+
+    return data
 
 
 def load_recognition_results(input_path: str) -> list | None:
@@ -67,20 +105,8 @@ def load_recognition_results(input_path: str) -> list | None:
     translations are picked up without re-running face detection.
     Returns None if no saved results exist.
     """
-    path = _results_path(input_path)
-    if not path.exists():
+    payload = load_recognition_payload(input_path)
+    if payload is None:
         return None
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    results = data.get("results", [])
-
-    # Re-apply current name_en values from annotations (translations may have changed)
-    ann_data = load_annotations()
-    name_to_en = {p["name"]: p.get("name_en", "") for p in ann_data.get("people", [])}
-    for r in results:
-        hebrew = r.get("name", "")
-        if hebrew in name_to_en:
-            r["name_en"] = name_to_en[hebrew]
-
-    return results
+    return payload.get("results", [])
 
