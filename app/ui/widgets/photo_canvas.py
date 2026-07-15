@@ -38,6 +38,7 @@ class PhotoCanvas(QGraphicsView):
         self._drawing = False
         self._draw_start = None
         self._temp_rect_item = None
+        self._min_scale: float = 0.0
 
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.setRenderHint(self._render_antialiasing())
@@ -67,6 +68,7 @@ class PhotoCanvas(QGraphicsView):
         self._scene.setSceneRect(QRectF(pixmap.rect()))
         self.resetTransform()
         self.fitInView(self._pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
+        self._min_scale = self.transform().m11()
 
     def add_annotation(
         self,
@@ -158,4 +160,8 @@ class PhotoCanvas(QGraphicsView):
 
     def wheelEvent(self, event) -> None:
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
+        if factor < 1 and self._min_scale > 0:
+            new_scale = self.transform().m11() * factor
+            if new_scale < self._min_scale:
+                return
         self.scale(factor, factor)

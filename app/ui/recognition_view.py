@@ -4,6 +4,8 @@ generate a blog caption, and save the annotated output.
 """
 from __future__ import annotations
 
+import os
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
@@ -45,6 +47,7 @@ class RecognitionView(QWidget):
         self._results: list[dict] = []
         self._captions: dict[str, str] = {"en": "", "he": ""}
         self._worker: Worker | None = None
+        self._last_dir: str | None = None
         self._setup_ui()
 
     # ------------------------------------------------------------------
@@ -180,20 +183,16 @@ class RecognitionView(QWidget):
 
     def _load_photo(self) -> None:
         from pathlib import Path
-        default_dir = str(Path(__file__).parent.parent.parent / "photos")
+        default_dir = self._last_dir or str(Path(__file__).parent.parent.parent / "photos")
         path, _ = QFileDialog.getOpenFileName(
             self, "Open Photo", default_dir,
             "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
         )
         if not path:
             return
-        settings = load_settings()
+        self._last_dir = os.path.dirname(path)
         self._current_photo = path
         self._rotation_qturns = 0
-        self._threshold = float(settings.get("confidence_threshold", 0.45))
-        self._threshold_spin.blockSignals(True)
-        self._threshold_spin.setValue(self._threshold)
-        self._threshold_spin.blockSignals(False)
         self._results = []
         self._captions = {"en": "", "he": ""}
         payload = load_recognition_payload(path)

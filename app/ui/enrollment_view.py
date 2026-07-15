@@ -35,6 +35,7 @@ class EnrollmentView(QWidget):
         self._current_photo: str | None = None
         self._rotation_qturns: int = 0
         self._worker: Worker | None = None
+        self._last_dir: str | None = None
         self._setup_ui()
         self._load_existing()
 
@@ -94,13 +95,14 @@ class EnrollmentView(QWidget):
 
     def _load_photo(self) -> None:
         from pathlib import Path
-        default_dir = str(Path(__file__).parent.parent.parent / "photos")
+        default_dir = self._last_dir or str(Path(__file__).parent.parent.parent / "photos")
         path, _ = QFileDialog.getOpenFileName(
             self, "Open Master Photo", default_dir,
             "Images (*.jpg *.jpeg *.png *.tif *.tiff)"
         )
         if not path:
             return
+        self._last_dir = os.path.dirname(path)
         data = load_annotations()
         data["master_photo"] = path
         data["master_photo_rotation"] = 0
